@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://vermaproduction.github.io/Automation/sitemap.xml
