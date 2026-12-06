@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AI Bytes daily automation runner."""
-import json, os, re, sys, tempfile, logging, traceback
+import json, os, re, sys, tempfile, logging, traceback, subprocess
 from pathlib import Path
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -255,7 +255,17 @@ def main():
                 im.save(image_path)
                 clips.append(ImageClip(str(image_path)).set_duration(9))
             voice = tmp / "voice.mp3"
-            asyncio.run(edge_tts.Communicate(data["voiceover"], "en-US-AndrewNeural").save(str(voice)))
+            try:
+                asyncio.run(edge_tts.Communicate(data["voiceover"], "en-US-AndrewNeural").save(str(voice)))
+                log.info("Voiceover generated with Edge TTS")
+            except Exception as tts_exc:
+                log.warning("Edge TTS unavailable (%s); falling back to offline espeak-ng", tts_exc)
+                voice = tmp / "voice.wav"
+                subprocess.run(
+                    ["espeak-ng", "-v", "en-us", "-s", "155", "-w", str(voice), data["voiceover"]],
+                    check=True, timeout=120
+                )
+                log.info("Voiceover generated with offline espeak-ng fallback")
             audio = AudioFileClip(str(voice))
             video = concatenate_videoclips(clips, method="compose").set_audio(audio)
             video.write_videofile(str(tmp / "short.mp4"), fps=24, codec="libx264", audio_codec="aac", logger=None)
