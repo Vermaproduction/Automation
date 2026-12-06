@@ -94,9 +94,25 @@ def main():
         raise RuntimeError("All configured Gemini models failed: " + " | ".join(model_errors))
     data = json.loads(response.text)
     log.info("Content generated with %s", model_used)
-    niche = data.get("niche")
-    if niche not in BLOGS:
-        raise ValueError("Gemini returned invalid niche")
+    raw_niche = str(data.get("niche", "")).strip().lower()
+    niche_aliases = {
+        "finance": "finance", "trading": "finance", "money": "finance",
+        "finance/trading/money": "finance", "personal finance": "finance",
+        "tech": "tech", "technology": "tech", "ai": "tech",
+        "tech/ai/productivity": "tech", "productivity tech": "tech",
+        "general": "general", "lifestyle": "general", "creator": "general",
+        "general/lifestyle/creator": "general", "general productivity": "general"
+    }
+    niche = niche_aliases.get(raw_niche)
+    if niche is None:
+        topic_hint = (str(data.get("topic", "")) + " " + str(data.get("title", ""))).lower()
+        if any(k in topic_hint for k in ("trading", "stock", "budget", "money", "saving", "interest", "debt", "invest")):
+            niche = "finance"
+        elif any(k in topic_hint for k in ("ai", "software", "tech", "app", "automation", "coding", "machine learning")):
+            niche = "tech"
+        else:
+            niche = "general"
+        log.warning("Normalized unexpected Gemini niche %r to %s", raw_niche, niche)
     slug = re.sub(r"[^a-z0-9]+", "-", data["slug"].lower()).strip("-")[:70]
     if not slug:
         raise ValueError("Empty SEO slug")
