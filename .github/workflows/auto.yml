@@ -46,6 +46,22 @@ jobs:
           python -m compileall -q bot.py
           python -m pip check
 
+      - name: Check required secret presence (values are never printed)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          BLOG_EMAIL_TRADING: ${{ secrets.BLOG_EMAIL_TRADING }}
+          BLOG_EMAIL_TECH: ${{ secrets.BLOG_EMAIL_TECH }}
+          BLOG_EMAIL_MAIN: ${{ secrets.BLOG_EMAIL_MAIN }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+        run: |
+          for name in GEMINI_API_KEY TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID GMAIL_USER GMAIL_APP_PASSWORD BLOG_EMAIL_TRADING BLOG_EMAIL_TECH BLOG_EMAIL_MAIN CLOUDINARY_CLOUD_NAME; do
+            if [ -n "${!name}" ]; then echo "$name: SET"; else echo "::warning::$name is EMPTY or missing"; fi
+          done
+
       - name: Run AI Bytes pipeline
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
