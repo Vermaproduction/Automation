@@ -341,29 +341,77 @@ def main():
     is_weekly_release = today.weekday() == 0
     if data.get("pdf_sections") and is_weekly_release:
         from reportlab.lib.pagesizes import letter
-        from reportlab.lib.styles import getSampleStyleSheet
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, PageBreak, KeepTogether
         from reportlab.lib.units import inch
         from reportlab.lib import colors
+        from reportlab.lib.enums import TA_LEFT, TA_CENTER
+        from xml.sax.saxutils import escape
         styles = getSampleStyleSheet()
-        story = [Paragraph(data.get("pdf_title", data["product_title"]), styles["Title"]), Spacer(1, .3 * inch)]
+        styles.add(ParagraphStyle(name="CoverTitle", parent=styles["Title"], fontName="Helvetica-Bold",
+            fontSize=27, leading=33, textColor=colors.HexColor("#10243A"), alignment=TA_LEFT, spaceAfter=18))
+        styles.add(ParagraphStyle(name="CoverSub", parent=styles["Normal"], fontSize=12, leading=18,
+            textColor=colors.HexColor("#486078"), spaceAfter=22))
+        styles.add(ParagraphStyle(name="SectionHead", parent=styles["Heading2"], fontName="Helvetica-Bold",
+            fontSize=16, leading=21, textColor=colors.HexColor("#087E8B"), spaceBefore=15, spaceAfter=8,
+            keepWithNext=True))
+        styles.add(ParagraphStyle(name="PremiumBody", parent=styles["BodyText"], fontSize=10.5, leading=16,
+            textColor=colors.HexColor("#24364B"), spaceAfter=9))
+        styles.add(ParagraphStyle(name="Callout", parent=styles["BodyText"], fontSize=10, leading=15,
+            textColor=colors.HexColor("#10243A"), backColor=colors.HexColor("#EAF5F7"),
+            borderColor=colors.HexColor("#B9DDE2"), borderWidth=0.7, borderPadding=10,
+            spaceBefore=7, spaceAfter=12))
+        def page_decor(canvas, doc):
+            canvas.saveState()
+            width, height = letter
+            canvas.setFillColor(colors.HexColor("#10243A"))
+            canvas.rect(0, height-0.18*inch, width, 0.18*inch, fill=1, stroke=0)
+            canvas.setFont("Helvetica-Bold", 8)
+            canvas.setFillColor(colors.HexColor("#087E8B"))
+            canvas.drawString(0.72*inch, 0.48*inch, "AI BYTES  |  PRACTICAL DIGITAL GUIDES")
+            canvas.setFont("Helvetica", 8)
+            canvas.setFillColor(colors.HexColor("#687A8D"))
+            canvas.drawRightString(width-0.72*inch, 0.48*inch, "Page " + str(doc.page))
+            canvas.restoreState()
+        title = escape(str(data.get("pdf_title") or data.get("product_title") or "AI Bytes Guide"))
+        story = [
+            Spacer(1, 0.65*inch),
+            Paragraph("AI BYTES  /  PREMIUM FIELD GUIDE", styles["Kicker"] if "Kicker" in styles else styles["Subtitle"]),
+            Spacer(1, 0.22*inch),
+            Paragraph(title, styles["CoverTitle"]),
+            Paragraph(escape(str(data.get("product_description", ""))), styles["CoverSub"]),
+            Paragraph("A practical, structured guide with actionable steps and examples.", styles["Callout"]),
+            Spacer(1, 0.35*inch),
+            Paragraph("WHAT YOU'LL LEARN", styles["SectionHead"])
+        ]
+        bullets = data.get("product_bullets", [])
+        for bullet in bullets[:8]:
+            story.append(Paragraph("• " + escape(str(bullet)), styles["PremiumBody"]))
+        story.append(PageBreak())
         for section in data["pdf_sections"]:
             if isinstance(section, dict):
-                heading = str(section.get("heading", "Guide"))
+                heading = str(section.get("heading", "Practical guide"))
                 body = str(section.get("body", ""))
             else:
-                heading = "Guide"
-                body = str(section)
-            story.append(Paragraph(heading, styles["Heading2"]))
-            story.append(Paragraph(body.replace("\n", "<br/>"), styles["BodyText"]))
+                heading, body = "Practical guide", str(section)
+            safe_body = escape(body).replace("\n", "<br/>")
+            story.append(KeepTogether([Paragraph(escape(heading), styles["SectionHead"]),
+                                       Paragraph(safe_body, styles["PremiumBody"])]))
+        story.append(Spacer(1, 0.25*inch))
+        story.append(Paragraph("About AI Bytes", styles["SectionHead"]))
+        story.append(Paragraph("AI Bytes creates practical educational resources and digital tools. "
+            "Check facts independently and adapt every framework to your circumstances.", styles["PremiumBody"]))
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / (slug + "-private.pdf")
-            SimpleDocTemplate(str(pdf), pagesize=letter).build(story)
-            bullets = "\n- ".join(data.get("product_bullets", []))
-            listing = ("PRIVATE PRODUCT DRAFT\nTitle: " + data.get("product_title", data["title"]) +
-                "\nDescription: " + data.get("product_description", "") +
+            SimpleDocTemplate(str(pdf), pagesize=letter, rightMargin=.72*inch, leftMargin=.72*inch,
+                topMargin=.78*inch, bottomMargin=.78*inch, title=title,
+                author="AI Bytes").build(story, onFirstPage=page_decor, onLaterPages=page_decor)
+            bullets_text = "\n- ".join(str(x) for x in data.get("product_bullets", []))
+            listing = ("WEEKLY PREMIUM PRODUCT DRAFT\nTitle: " + str(data.get("product_title", data["title"])) +
+                "\nDescription: " + str(data.get("product_description", "")) +
                 "\nSuggested price USD: " + str(data.get("suggested_price_usd", 9.99)) +
-                "\nBullets:\n- " + bullets + "\nStore: " + STORE + "\nReview before publishing.")
+                "\nIncluded:\n- " + bullets_text + "\nStore: " + STORE +
+                "\nStatus: REVIEW REQUIRED — do not publish without approval.")
             try:
                 telegram(listing, pdf)
             except Exception as notify_exc:
