@@ -12,3 +12,4 @@ google-auth-oauthlib==1.2.3
 
 numpy==1.26.4
 # Dependency pins aligned for Python 3.11 GitHub Actions
+json-repair==0.54.3
