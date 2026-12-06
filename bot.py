@@ -186,7 +186,7 @@ def main():
                 creds.refresh(Request())
                 yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
                 description = data["video_description"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url) + "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE
-                request = yt.videos().insert(part="snippet,status", body={"snippet":{"title":data["video_title"][:100],"description":description[:5000],"tags":data.get("video_tags",[])[:20],"categoryId":"28","defaultLanguage":"en"},"status":{"privacyStatus":"public","selfDeclaredMadeForKids":False}}, media_body=MediaFileUpload(str(video_path), resumable=True))
+                request = yt.videos().insert(part="snippet,status", body={"snippet":{"title":data["video_title"][:100],"description":description[:5000],"tags":data.get("video_tags",[])[:20],"categoryId":"28","defaultLanguage":"en"},"status":{"privacyStatus":os.getenv("YOUTUBE_PRIVACY_STATUS", "unlisted"),"selfDeclaredMadeForKids":False}}, media_body=MediaFileUpload(str(video_path), resumable=True))
                 result = None
                 while result is None:
                     _, result = request.next_chunk()
