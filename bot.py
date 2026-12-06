@@ -188,7 +188,9 @@ def main():
         "Avoid fabricated trends, statistics, financial advice or guaranteed returns. "
         "Return JSON only with keys niche, topic, title, slug, html, video_title, video_description, "
         "voiceover, blog_title, blog_article, product_title, product_description, product_bullets, "
-        "suggested_price_usd, pdf_title, pdf_sections. html must be a fully working standalone "
+        "suggested_price_usd, pdf_title, pdf_sections, template_title, template_sections, blog_posts. "
+        "blog_posts must contain finance, tech, general objects, each with unique title and article_html. "
+        "Create three distinct researched SEO articles tailored to each blog, not duplicated. html must be a fully working standalone "
         "responsive tool/game with dark premium design, inline CSS/JS, canonical placeholder "
         "__CANONICAL__, OpenGraph, JSON-LD WebApplication and Gumroad CTA " + STORE +
         ". Blog and video must include __TOOL_URL__ and __BLOG_URL__. voiceover 90-110 words."
@@ -282,21 +284,48 @@ def main():
     (DOCS / "sitemap.xml").write_text(xml + "</urlset>", encoding="utf-8")
     (DOCS / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE + "/sitemap.xml\n", encoding="utf-8")
 
-    # Blogger delivery and Telegram notifications are independent.
-    article_html = data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
+    # Send one distinct article to each of the three Blogger profiles.
+    report_blog = []
+    blog_posts = data.get("blog_posts") if isinstance(data.get("blog_posts"), dict) else {}
+    if not all(isinstance(blog_posts.get(k), dict) and blog_posts[k].get("title") and blog_posts[k].get("article_html")
+               for k in ("finance", "tech", "general")):
+        blog_prompt = (
+            "Create three distinct, useful, original, SEO-focused HTML blog articles for these properties: "
+            "finance = personal finance education and risk awareness; tech = AI/technology/productivity; "
+            "general = practical lifestyle/creator/productivity. Today's topic: " + data["topic"] +
+            ". Do not invent statistics or unsupported claims; no personalized financial advice. "
+            "Each article needs a unique angle, H2 sections, examples, conclusion, and natural links using "
+            "__TOOL_URL__ and __BLOG_URL__. Return JSON only with finance, tech, general keys; each has title and article_html."
+        )
+        try:
+            extra = client.models.generate_content(model="gemini-3.5-flash-lite", contents=blog_prompt,
+                config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.45))
+            blog_posts = json.loads((extra.text or "").strip())
+        except Exception as blog_gen_exc:
+            log.exception("Three-blog content generation failed")
+            report_blog.append("Could not generate three distinct articles: " + str(blog_gen_exc)[:300])
+            blog_posts = {}
+    for blog_niche in ("finance", "tech", "general"):
+        target_url = BLOGS[blog_niche]
+        post = blog_posts.get(blog_niche, {}) if isinstance(blog_posts, dict) else {}
+        if not isinstance(post, dict) or not post.get("title") or not post.get("article_html"):
+            report_blog.append(blog_niche + ": skipped (article content unavailable)")
+            continue
+        article_html = str(post["article_html"]).replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", target_url)
+        try:
+            blogger_publish(target_url, str(post["title"])[:140], article_html, blog_niche)
+            report_blog.append(blog_niche + ": email-to-post sent; verify publication in Blogger dashboard")
+        except Exception as post_exc:
+            log.exception("Blogger %s email-to-post failed", blog_niche)
+            report_blog.append(blog_niche + ": email failed: " + str(post_exc)[:300])
     try:
-        post_result = blogger_publish(blog_url, data["blog_title"], article_html, niche)
-        report_blog = "Blogger email-to-post email sent to " + post_result["target"] + " for " + blog_url + ". Confirm the post appears in Blogger."
-    except Exception as exc:
-        log.exception("Blogger email-to-post failed")
-        report_blog = "Blogger publishing failed: " + str(exc)
-    try:
-        telegram(report_blog)
+        telegram("Daily Blogger status:\n" + "\n".join(report_blog))
     except Exception as notify_exc:
         log.error("Blogger status Telegram notification failed: %s", notify_exc)
 
     # Private PDF product creation and delivery. ReportLab is imported only when content exists.
-    if data.get("pdf_sections"):
+    is_weekly_release = today.weekday() == 0
+    if data.get("pdf_sections") and is_weekly_release:
         from reportlab.lib.pagesizes import letter
         from reportlab.lib.styles import getSampleStyleSheet
         from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
@@ -349,15 +378,18 @@ def main():
                 data["video_description"].replace("__TOOL_URL__",tool_url).replace("__BLOG_URL__",blog_url),
                 data.get("video_tags",[])[:20], "Short")]
             try:
-                long_script, sources = grounded_long_script(client, data["topic"], data["voiceover"], tool_url, blog_url)
-                long_path = build_video(long_script, data["topic"], temp / "ai-bytes-long.mp4", False)
-                source_text = "\n\nResearch sources:\n" + "\n".join(title + ": " + uri for title,uri in sources[:8])
-                long_desc = ("Research-based AI Bytes explainer.\n\n" +
-                    data["video_description"].replace("__TOOL_URL__",tool_url).replace("__BLOG_URL__",blog_url) +
-                    "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE + source_text)
-                outputs.append((long_path,(data["video_title"] + " | Full Guide")[:100],
-                                long_desc[:5000],data.get("video_tags",[])[:20],"Long-form"))
-                report.append("Long-form research sources: " + str(len(sources)))
+                if is_weekly_release:
+                    long_script, sources = grounded_long_script(client, data["topic"], data["voiceover"], tool_url, blog_url)
+                    long_path = build_video(long_script, data["topic"], temp / "ai-bytes-long.mp4", False)
+                    source_text = "\n\nResearch sources:\n" + "\n".join(title + ": " + uri for title,uri in sources[:8])
+                    long_desc = ("Research-based AI Bytes explainer.\n\n" +
+                        data["video_description"].replace("__TOOL_URL__",tool_url).replace("__BLOG_URL__",blog_url) +
+                        "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE + source_text)
+                    outputs.append((long_path,(data["video_title"] + " | Full Guide")[:100],
+                                    long_desc[:5000],data.get("video_tags",[])[:20],"Long-form"))
+                    report.append("Long-form research sources: " + str(len(sources)))
+                else:
+                    report.append("Long-form video scheduled for weekly release day")
             except Exception as long_exc:
                 log.exception("Long-form production failed")
                 report.append("Long-form not uploaded: " + str(long_exc)[:500])
