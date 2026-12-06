@@ -31,14 +31,20 @@ def telegram(message, pdf_path=None):
     if pdf_path:
         with open(pdf_path, "rb") as handle:
             response = requests.post(base + "sendDocument",
-                data={"chat_id": chat, "caption": message[:1024]},
+                data={"chat_id": chat, "caption": message[:900]},
                 files={"document": (Path(pdf_path).name, handle, "application/pdf")}, timeout=120)
-    else:
+        response.raise_for_status()
+        if not response.json().get("ok"):
+            raise RuntimeError("Telegram API rejected document")
+        return
+    chunks = [message[i:i+3800] for i in range(0, len(message), 3800)] or [""]
+    for index, chunk in enumerate(chunks, 1):
+        suffix = "\\n[Part {}/{}]".format(index, len(chunks)) if len(chunks) > 1 else ""
         response = requests.post(base + "sendMessage",
-            json={"chat_id": chat, "text": message[:4000]}, timeout=45)
-    response.raise_for_status()
-    if not response.json().get("ok"):
-        raise RuntimeError("Telegram API rejected request")
+            json={"chat_id": chat, "text": chunk + suffix}, timeout=45)
+        response.raise_for_status()
+        if not response.json().get("ok"):
+            raise RuntimeError("Telegram API rejected message")
 
 def main():
     DOCS.mkdir(exist_ok=True)
