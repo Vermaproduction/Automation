@@ -34,7 +34,12 @@ def telegram(message, pdf_path=None):
             response = requests.post(base + "sendDocument",
                 data={"chat_id": chat, "caption": message[:900]},
                 files={"document": (Path(pdf_path).name, handle, "application/pdf")}, timeout=120)
-        response.raise_for_status()
+        if not response.ok:
+            try:
+                detail = response.json().get("description", response.text[:300])
+            except Exception:
+                detail = response.text[:300]
+            raise RuntimeError("Telegram sendDocument failed (HTTP {}): {}".format(response.status_code, detail))
         if not response.json().get("ok"):
             raise RuntimeError("Telegram API rejected document")
         return
@@ -43,7 +48,12 @@ def telegram(message, pdf_path=None):
         suffix = "\\n[Part {}/{}]".format(index, len(chunks)) if len(chunks) > 1 else ""
         response = requests.post(base + "sendMessage",
             json={"chat_id": chat, "text": chunk + suffix}, timeout=45)
-        response.raise_for_status()
+        if not response.ok:
+            try:
+                detail = response.json().get("description", response.text[:300])
+            except Exception:
+                detail = response.text[:300]
+            raise RuntimeError("Telegram sendMessage failed (HTTP {}): {}".format(response.status_code, detail))
         if not response.json().get("ok"):
             raise RuntimeError("Telegram API rejected message")
 
@@ -270,7 +280,10 @@ def main():
         log.exception("Video stage failed")
         report.append("Video stage error: " + str(exc))
     report.append(report_blog)
-    telegram("\n".join(report))
+    try:
+        telegram("\n".join(report))
+    except Exception as notify_exc:
+        log.error("Final Telegram report could not be delivered: %s", notify_exc)
     return 0
 
 if __name__ == "__main__":
