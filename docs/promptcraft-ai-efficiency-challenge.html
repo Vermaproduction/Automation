@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PromptCraft: The AI Token & Efficiency Challenge</title>
+    <link rel="canonical" href="https://vermaproduction.github.io/Automation/promptcraft-ai-efficiency-challenge.html">
+    <meta property="" content="PromptCraft: The AI Token & Efficiency Challenge">
+    <meta property="" content="Master AI prompt engineering, reduce token bloat, and maximize model output quality in this interactive productivity game.">
+    <meta property="" content="https://vermaproduction.github.io/Automation/promptcraft-ai-efficiency-challenge.html">
+    <meta property="" content="website">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "PromptCraft",
+      "url": "https://vermaproduction.github.io/Automation/promptcraft-ai-efficiency-challenge.html",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "All",
+      "description": "Interactive game to master prompt engineering and token optimization for AI models."
+    }
+    </script>
+    <style>
+        :root {
+            --bg: #090a0f;
+            --card-bg: #13151f;
+            --accent: #6366f1;
+            --accent-hover: #4f46e5;
+            --text: #f3f4f6;
+            --text-muted: #9ca3af;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+            --border: #1f2937;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; justify-content: space-between; }
+        header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; background: rgba(9, 10, 15, 0.8); backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 10; }
+        .logo { font-size: 1.25rem; font-weight: 700; background: linear-gradient(135deg, #818cf8, #c084fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .container { max-width: 800px; width: 100%; margin: 2rem auto; padding: 0 1rem; flex-grow: 1; }
+        .card { background-color: var(--card-bg); border: 1px solid var(--border); border-radius: 1rem; padding: 2rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3); }
+        .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1.5rem; }
+        .stat-box { background: rgba(255,255,255,0.03); padding: 1rem; border-radius: 0.5rem; border: 1px solid var(--border); text-align: center; }
+        .stat-label { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.25rem; }
+        .stat-value { font-size: 1.25rem; font-weight: 650; }
+        .prompt-box { background: #050508; border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem; margin-bottom: 1.5rem; font-family: monospace; color: #a5b4fc; min-height: 100px; max-height: 200px; overflow-y: auto; }
+        textarea { width: 100%; background: #050508; border: 1px solid var(--border); border-radius: 0.5rem; padding: 1rem; color: var(--text); font-family: monospace; resize: vertical; min-height: 120px; margin-bottom: 1rem; }
+        textarea:focus { outline: none; border-color: var(--accent); }
+        .btn { background-color: var(--accent); color: white; border: none; padding: 0.75rem 1.5rem; font-weight: 600; border-radius: 0.5rem; cursor: pointer; transition: background 0.2s; width: 100%; }
+        .btn:hover { background-color: var(--accent-hover); }
+        .feedback { margin-top: 1.5rem; padding: 1rem; border-radius: 0.5rem; display: none; }
+        .feedback.success { background: rgba(16, 185, 129, 0.1); border: 1px solid var(--success); color: #34d399; }
+        .feedback.error { background: rgba(239, 68, 68, 0.1); border: 1px solid var(--danger); color: #f87171; }
+        .gumroad-banner { margin-top: 3rem; background: linear-gradient(135deg, #1e1b4b, #311042); border: 1px solid #4338ca; border-radius: 1rem; padding: 2rem; text-align: center; }
+        .gumroad-banner h3 { margin-bottom: 0.5rem; font-size: 1.5rem; }
+        .gumroad-banner p { color: var(--text-muted); margin-bottom: 1.5rem; }
+        .btn-gumroad { display: inline-block; background: #fff; color: #000; padding: 0.75rem 2rem; border-radius: 0.5rem; font-weight: 700; text-decoration: none; transition: transform 0.2s; }
+        .btn-gumroad:hover { transform: translateY(-2px); }
+        footer { text-align: center; padding: 1.5rem; border-top: 1px solid var(--border); color: var(--text-muted); font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="logo">PromptCraft</div>
+        <div style="font-size: 0.9rem; color: var(--text-muted);">AI Token & Efficiency Challenge</div>
+    </header>
+
+    <div class="container">
+        <div class="card" id="game-card">
+            <div class="stats-grid">
+                <div class="stat-box">
+                    <div class="stat-label">Level</div>
+                    <div class="stat-value" id="level">1 / 5</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Token Budget</div>
+                    <div class="stat-value" id="budget">50</div>
+                </div>
+                <div class="stat-box">
+                    <div class="stat-label">Score</div>
+                    <div class="stat-value" id="score">0</div>
+                </div>
+            </div>
+
+            <div style="margin-bottom: 1rem;">
+                <strong>Objective:</strong> <span id="objective">Write a concise prompt to extract the exact instructions without exceeding token limits or losing critical parameters.</span>
+            </div>
+
+            <div class="prompt-box" id="mission-desc">
+                Loading mission...
+            </div>
+
+            <textarea id="user-prompt" placeholder="Type or edit your optimized prompt here..."></textarea>
+            <button class="btn" onclick="evaluatePrompt()">Execute & Test Prompt</button>
+
+            <div class="feedback" id="feedback"></div>
+        </div>
+
+        <div class="gumroad-banner">
+            <h3>Unlock the Advanced Prompt Engineering Toolkit</h3>
+            <p>Get the complete suite of modular system prompts, few-shot templates, and offline optimization scripts.</p>
+            <a href="https://vermaproducts.gumroad.com/" class="btn-gumroad" target="_blank">Get the Toolkit on Gumroad</a>
+        </div>
+    </div>
+
+    <footer>
+        &copy; 2025 PromptCraft. Built for modern AI workflows.
+    </footer>
+
+    <script>
+        const levels = [
+            {
+                objective: "Extract a JSON array of 3 top tech trends from raw notes using minimal tokens.",
+                desc: "Raw Notes: Cloud computing grew 20%. Quantum computing saw new Qubit milestones. Edge AI devices became mainstream. Output must be strictly JSON format containing trend names only.",
+                maxTokens: 25,
+                keyword: "JSON"
+            },
+            {
+                objective: "Summarize a customer support ticket into a single-line severity status.",
+                desc: "Ticket: The payment gateway failed for 45 users during checkout at 3 PM EST. Users are furious and unable to complete purchases. Fix urgently.",
+                maxTokens: 15,
+                keyword: "Severity"
+            },
+            {
+                objective: "Instruct the model to act as a senior code reviewer and point out security flaws.",
+                desc: "Code snippet: eval(userInput); db.query('SELECT * FROM users WHERE id = ' + id);",
+                maxTokens: 20,
+                keyword: "Security"
+            },
+            {
+                objective: "Draft a cold outreach email outline in 3 bullet points, tone: professional.",
+                desc: "Target: CTO of a logistics startup. Goal: Introduce our automated inventory scanning API. Keep it extremely brief.",
+                maxTokens: 30,
+                keyword: "bullet"
+            },
+            {
+                objective: "Final Test: Compress a complex data engineering workflow instruction into a master prompt.",
+                desc: "Ingest CSV from S3, transform timestamps to UTC, filter null user IDs, load into Snowflake warehouse daily at midnight.",
+                maxTokens: 22,
+                keyword: "Snowflake"
+            }
+        ];
+
+        let currentLevel = 0;
+        let score = 0;
+
+        function loadLevel() {
+            if (currentLevel >= levels.length) {
+                document.getElementById('game-card').innerHTML = `
+                    <h2 style="margin-bottom: 1rem; color: var(--success);">Challenge Completed!</h2>
+                    <p style="margin-bottom: 1.5rem;">You have successfully mastered token optimization and constraint-driven prompt engineering. Final Score: <strong>${score}</strong></p>
+                    <button class="btn" onclick="resetGame()">Play Again</button>
+                `;
+                return;
+            }
+            const lvl = levels[currentLevel];
+            document.getElementById('level').innerText = `${currentLevel + 1} / ${levels.length}`;
+            document.getElementById('budget').innerText = lvl.maxTokens;
+            document.getElementById('score').innerText = score;
+            document.getElementById('objective').innerText = lvl.objective;
+            document.getElementById('mission-desc').innerText = lvl.desc;
+            document.getElementById('user-prompt').value = '';
+            document.getElementById('feedback').style.display = 'none';
+        }
+
+        function estimateTokens(text) {
+            return text.trim() ? text.trim().split(/\s+/).length : 0;
+        }
+
+        function evaluatePrompt() {
+            const lvl = levels[currentLevel];
+            const userText = document.getElementById('user-prompt').value;
+            const tokens = estimateTokens(userText);
+            const feedbackEl = document.getElementById('feedback');
+            feedbackEl.style.display = 'block';
+
+            const hasKeyword = userText.toLowerCase().includes(lvl.keyword.toLowerCase());
+
+            if (tokens <= lvl.maxTokens && hasKeyword && userText.length > 5) {
+                score += (lvl.maxTokens - tokens + 10) * 10;
+                feedbackEl.className = 'feedback success';
+                feedbackEl.innerHTML = `<strong>Success!</strong> Token count (${tokens}) within limit. Key constraint met. Advancing...`;
+                currentLevel++;
+                setTimeout(loadLevel, 2000);
+            } else {
+                feedbackEl.className = 'feedback error';
+                let reason = '';
+                if (tokens > lvl.maxTokens) reason += `Token count too high (${tokens}/${lvl.maxTokens}). `;
+                if (!hasKeyword) reason += `Missing required contextual anchor ('${lvl.keyword}'). `;
+                if (userText.length <= 5) reason += `Prompt too short. `;
+                feedbackEl.innerHTML = `<strong>Failed:</strong> ${reason} Try optimizing further.`;
+            }
+        }
+
+        function resetGame() {
+            currentLevel = 0;
+            score = 0;
+            location.reload();
+        }
+
+        window.onload = loadLevel;
+    </script>
+</body>
+</html>
