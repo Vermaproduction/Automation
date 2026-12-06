@@ -89,6 +89,7 @@ jobs:
           git add docs/
           if ! git diff --cached --quiet; then
             git commit -m "Publish AI Bytes daily tool and SEO updates"
+            git pull --rebase origin main
             git push
           else
             echo "No public docs changes to commit."
