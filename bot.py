@@ -249,18 +249,32 @@ def main():
         else:
             niche = "general"
         log.warning("Normalized unexpected Gemini niche %r to %s", raw_niche, niche)
-    slug = re.sub(r"[^a-z0-9]+", "-", data["slug"].lower()).strip("-")[:70]
-    if not slug:
-        raise ValueError("Empty SEO slug")
-    page = DOCS / (slug + ".html")
-    if page.exists():
-        raise FileExistsError("Permanent slug already exists; refusing overwrite: " + slug)
-    tool_url = BASE + "/" + page.name
+    # Release one new interactive tool on the first day of each month.
+    # On other days, reuse the newest existing tool so daily content can link to a stable resource.
+    existing_tools = sorted(
+        [p for p in DOCS.glob("*.html") if p.name != "index.html"],
+        key=lambda p: p.stat().st_mtime, reverse=True
+    )
+    create_monthly_tool = (today.day == 1) or not existing_tools
     blog_url = BLOGS[niche]
-    tool_html = data["html"].replace("__CANONICAL__", tool_url).replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
-    if "canonical" not in tool_html.lower() or "application/ld+json" not in tool_html.lower():
-        raise ValueError("Tool HTML missing canonical or JSON-LD metadata")
-    page.write_text(tool_html, encoding="utf-8")
+    if create_monthly_tool:
+        slug = re.sub(r"[^a-z0-9]+", "-", data["slug"].lower()).strip("-")[:70]
+        if not slug:
+            raise ValueError("Empty SEO slug")
+        page = DOCS / (slug + ".html")
+        if page.exists():
+            slug = slug + "-" + today.strftime("%Y%m%d")
+            page = DOCS / (slug + ".html")
+        tool_url = BASE + "/" + page.name
+        tool_html = data["html"].replace("__CANONICAL__", tool_url).replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
+        if "canonical" not in tool_html.lower() or "application/ld+json" not in tool_html.lower():
+            raise ValueError("Tool HTML missing canonical or JSON-LD metadata")
+        page.write_text(tool_html, encoding="utf-8")
+        log.info("Monthly interactive tool released: %s", tool_url)
+    else:
+        page = existing_tools[0]
+        tool_url = BASE + "/" + page.name
+        log.info("Reusing existing tool; next planned release is monthly: %s", tool_url)
 
     cards = []
     for item in sorted(DOCS.glob("*.html")):
