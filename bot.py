@@ -200,8 +200,14 @@ def main():
         styles = getSampleStyleSheet()
         story = [Paragraph(data.get("pdf_title", data["product_title"]), styles["Title"]), Spacer(1, .3 * inch)]
         for section in data["pdf_sections"]:
-            story.append(Paragraph(str(section.get("heading", "Guide")), styles["Heading2"]))
-            story.append(Paragraph(str(section.get("body", "")).replace("\n", "<br/>"), styles["BodyText"]))
+            if isinstance(section, dict):
+                heading = str(section.get("heading", "Guide"))
+                body = str(section.get("body", ""))
+            else:
+                heading = "Guide"
+                body = str(section)
+            story.append(Paragraph(heading, styles["Heading2"]))
+            story.append(Paragraph(body.replace("\n", "<br/>"), styles["BodyText"]))
         with tempfile.TemporaryDirectory() as tmp:
             pdf = Path(tmp) / (slug + "-private.pdf")
             SimpleDocTemplate(str(pdf), pagesize=letter).build(story)
