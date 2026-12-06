@@ -47,37 +47,20 @@ def telegram(message, pdf_path=None):
             raise RuntimeError("Telegram API rejected message")
 
 
-def blogger_publish(blog_url, title, content):
-    """Create a Blogger post using OAuth; defaults to an unpublished draft."""
-    token_response = requests.post(
-        "https://oauth2.googleapis.com/token",
-        data={"client_id": need("BLOGGER_CLIENT_ID"),
-              "client_secret": need("BLOGGER_CLIENT_SECRET"),
-              "refresh_token": need("BLOGGER_REFRESH_TOKEN"),
-              "grant_type": "refresh_token"}, timeout=45)
-    token_response.raise_for_status()
-    access_token = token_response.json().get("access_token")
-    if not access_token:
-        raise RuntimeError("Google OAuth returned no access token")
-    headers = {"Authorization": "Bearer " + access_token}
-    api = "https://www.googleapis.com/blogger/v3"
-    listing = requests.get(api + "/users/self/blogs", headers=headers, timeout=45)
-    listing.raise_for_status()
-    wanted = blog_url.rstrip("/").lower()
-    blogs = listing.json().get("items", [])
-    match = next((item for item in blogs if item.get("url", "").rstrip("/").lower() == wanted), None)
-    if not match:
-        raise RuntimeError("Target Blogspot was not found in the authorized Google account")
-    draft = os.getenv("BLOGGER_PUBLISH_MODE", "draft").strip().lower() != "live"
-    params = {"isDraft": "true"} if draft else {}
-    response = requests.post(
-        api + "/blogs/" + match["id"] + "/posts", params=params,
-        headers={**headers, "Content-Type": "application/json"},
-        json={"kind": "blogger#post", "title": title, "content": content},
-        timeout=60)
-    response.raise_for_status()
-    post = response.json()
-    return {"url": post.get("url", ""), "draft": draft, "blog": match.get("name", "")}
+def blogger_publish(blog_url, title, content, niche):
+    """Send HTML post to the Blogger Email-to-Post address for this niche."""
+    import smtplib
+    from email.message import EmailMessage
+    secret_name = {"finance":"BLOG_EMAIL_TRADING","tech":"BLOG_EMAIL_TECH","general":"BLOG_EMAIL_MAIN"}[niche]
+    target, sender, password = need(secret_name), need("GMAIL_USER"), need("GMAIL_APP_PASSWORD")
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = sender, target, title
+    msg.set_content(re.sub("<[^>]+>", " ", content))
+    msg.add_alternative(content, subtype="html")
+    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=45) as smtp:
+        smtp.login(sender, password)
+        smtp.send_message(msg)
+    return {"blog": blog_url, "target": secret_name}
 
 def main():
     DOCS.mkdir(exist_ok=True)
@@ -139,8 +122,8 @@ def main():
     # Blogger publishing; falls back to private Telegram draft if OAuth is not configured.
     article_html = data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
     try:
-        post_result = blogger_publish(blog_url, data["blog_title"], article_html)
-        report_blog = "Blogger " + ("draft" if post_result["draft"] else "published") + ": " + (post_result["url"] or post_result["blog"])
+        post_result = blogger_publish(blog_url, data["blog_title"], article_html, niche)
+        report_blog = "Blogger email-to-post email sent to " + post_result["target"] + " for " + blog_url + ". Confirm the post appears in Blogger."
         telegram(report_blog)
     except Exception as exc:
         log.exception("Blogger publishing unavailable; sending private draft")
