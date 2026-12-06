@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""AI Bytes daily automation runner."""
+import json, os, re, sys, tempfile, logging, traceback
+from pathlib import Path
+from datetime import datetime
+from zoneinfo import ZoneInfo
+import requests
+from google import genai
+from google.genai import types
+
+logging.basicConfig(level=logging.INFO)
+log = logging.getLogger("ai-bytes")
+DOCS = Path("docs")
+BASE = "https://vermaproduction.github.io/Automation"
+STORE = "https://vermaproducts.gumroad.com/"
+BLOGS = {
+    "finance": "https://dailytrading24.blogspot.com",
+    "tech": "https://vermatecho.blogspot.com",
+    "general": "https://vermaproducts.blogspot.com",
+}
+
+def need(name):
+    value = os.getenv(name, "").strip()
+    if not value:
+        raise RuntimeError("Missing GitHub Secret: " + name)
+    return value
+
+def telegram(message, pdf_path=None):
+    token, chat = need("TELEGRAM_BOT_TOKEN"), need("TELEGRAM_CHAT_ID")
+    base = "https://api.telegram.org/bot" + token + "/"
+    if pdf_path:
+        with open(pdf_path, "rb") as handle:
+            response = requests.post(base + "sendDocument",
+                data={"chat_id": chat, "caption": message[:1024]},
+                files={"document": (Path(pdf_path).name, handle, "application/pdf")}, timeout=120)
+    else:
+        response = requests.post(base + "sendMessage",
+            json={"chat_id": chat, "text": message[:4000]}, timeout=45)
+    response.raise_for_status()
+    if not response.json().get("ok"):
+        raise RuntimeError("Telegram API rejected request")
+
+def main():
+    DOCS.mkdir(exist_ok=True)
+    today = datetime.now(ZoneInfo("Asia/Kolkata"))
+    kind = ("calculator", "game", "utility")[today.timetuple().tm_yday % 3]
+    prompt = (
+        "Create an original useful interactive tool for US/global users. Format: " + kind +
+        ". Choose finance education, AI/technology/productivity, or general productivity. "
+        "Avoid fabricated trends, statistics, financial advice or guaranteed returns. "
+        "Return JSON only with keys niche, topic, title, slug, html, video_title, video_description, "
+        "voiceover, blog_title, blog_article, product_title, product_description, product_bullets, "
+        "suggested_price_usd, pdf_title, pdf_sections. html must be a fully working standalone "
+        "responsive tool/game with dark premium design, inline CSS/JS, canonical placeholder "
+        "__CANONICAL__, OpenGraph, JSON-LD WebApplication and Gumroad CTA " + STORE +
+        ". Blog and video must include __TOOL_URL__ and __BLOG_URL__. voiceover 90-110 words."
+    )
+    client = genai.Client(api_key=need("GEMINI_API_KEY"))
+    cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.6)
+    response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt, config=cfg)
+    data = json.loads(response.text)
+    niche = data.get("niche")
+    if niche not in BLOGS:
+        raise ValueError("Gemini returned invalid niche")
+    slug = re.sub(r"[^a-z0-9]+", "-", data["slug"].lower()).strip("-")[:70]
+    if not slug:
+        raise ValueError("Empty SEO slug")
+    page = DOCS / (slug + ".html")
+    if page.exists():
+        raise FileExistsError("Permanent slug already exists; refusing overwrite: " + slug)
+    tool_url = BASE + "/" + page.name
+    blog_url = BLOGS[niche]
+    tool_html = data["html"].replace("__CANONICAL__", tool_url).replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
+    if "canonical" not in tool_html.lower() or "application/ld+json" not in tool_html.lower():
+        raise ValueError("Tool HTML missing canonical or JSON-LD metadata")
+    page.write_text(tool_html, encoding="utf-8")
+
+    cards = []
+    for item in sorted(DOCS.glob("*.html")):
+        if item.name == "index.html":
+            continue
+        cards.append('<a class="card" href="' + BASE + '/' + item.name + '">' + item.stem.replace("-", " ").title() + '</a>')
+    links = " | ".join('<a href="' + url + '">' + label + '</a>' for label, url in [
+        ("Finance", BLOGS["finance"]), ("Tech & AI", BLOGS["tech"]), ("Creator", BLOGS["general"])])
+    index = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Bytes | Free AI and Productivity Tools</title><meta name="description" content="Useful free interactive tools for AI, money education and productivity.">
+<link rel="canonical" href="BASE/"><meta property="og:title" content="AI Bytes"><meta property="og:description" content="Tools for a smarter day.">
+<style>body{margin:0;background:#07111f;color:#eef6ff;font:16px system-ui}main,header,footer{max-width:1100px;margin:auto;padding:25px}a{color:#5cdef2}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}.card{display:block;padding:22px;border:1px solid #28435c;border-radius:18px;background:#12243a;text-decoration:none}.btn{display:inline-block;padding:12px 18px;background:#22c8e8;color:#061321;border-radius:12px}</style></head>
+<body><header><h2>AI Bytes</h2><a class="btn" href="STORE">Get Pro Bundle</a></header><main><h1>Less busywork. More bright ideas.</h1><p>Practical interactive tools for technology, money education and productivity.</p><h2>Explore tools</h2><div class="grid">CARDS</div><h2>Our blogs</h2><p>BLOGLINKS</p><a class="btn" href="STORE">Get Full Pro Bundle</a></main><footer>Educational content. Not financial advice.</footer></body></html>"""
+    index = index.replace("BASE", BASE).replace("STORE", STORE).replace("CARDS", "".join(cards)).replace("BLOGLINKS", links)
+    (DOCS / "index.html").write_text(index, encoding="utf-8")
+    urls = [BASE + "/"] + [BASE + "/" + p.name for p in DOCS.glob("*.html") if p.name != "index.html"]
+    today_iso = today.date().isoformat()
+    xml = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+    for url in urls:
+        xml += "<url><loc>" + url + "</loc><lastmod>" + today_iso + "</lastmod></url>"
+    (DOCS / "sitemap.xml").write_text(xml + "</urlset>", encoding="utf-8")
+    (DOCS / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE + "/sitemap.xml\n", encoding="utf-8")
+
+    # Blog draft is sent privately. Public PDFs are deliberately never created.
+    article = "BLOG DRAFT: " + data["blog_title"] + "\nTarget: " + blog_url + "\n\n" + re.sub("<[^>]+>", " ", data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url))
+    telegram(article)
+
+    # Private PDF product creation and delivery. ReportLab is imported only when content exists.
+    if data.get("pdf_sections"):
+        from reportlab.lib.pagesizes import letter
+        from reportlab.lib.styles import getSampleStyleSheet
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
+        from reportlab.lib.units import inch
+        from reportlab.lib import colors
+        styles = getSampleStyleSheet()
+        story = [Paragraph(data.get("pdf_title", data["product_title"]), styles["Title"]), Spacer(1, .3 * inch)]
+        for section in data["pdf_sections"]:
+            story.append(Paragraph(str(section.get("heading", "Guide")), styles["Heading2"]))
+            story.append(Paragraph(str(section.get("body", "")).replace("\n", "<br/>"), styles["BodyText"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            pdf = Path(tmp) / (slug + "-private.pdf")
+            SimpleDocTemplate(str(pdf), pagesize=letter).build(story)
+            bullets = "\n- ".join(data.get("product_bullets", []))
+            listing = ("PRIVATE PRODUCT DRAFT\nTitle: " + data.get("product_title", data["title"]) +
+                "\nDescription: " + data.get("product_description", "") +
+                "\nSuggested price USD: " + str(data.get("suggested_price_usd", 9.99)) +
+                "\nBullets:\n- " + bullets + "\nStore: " + STORE + "\nReview before publishing.")
+            telegram(listing, pdf)
+
+    # Video production and publishing are isolated so content/site delivery survives optional failures.
+    report = ["AI Bytes daily run: " + today.isoformat(), "Topic: " + data["topic"], "Tool: " + tool_url, "Blog: " + blog_url]
+    try:
+        import asyncio, edge_tts
+        from PIL import Image, ImageDraw, ImageFont
+        from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
+        from io import BytesIO
+        from urllib.parse import quote
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            clips = []
+            for i in range(5):
+                image_path = tmp / ("scene-" + str(i) + ".jpg")
+                try:
+                    u = "https://image.pollinations.ai/prompt/" + quote("Cinematic vertical visual about " + data["topic"] + ", premium navy cyan style, no text")
+                    rr = requests.get(u, params={"width":1080,"height":1920,"nologo":"true"}, timeout=90)
+                    rr.raise_for_status()
+                    Image.open(BytesIO(rr.content)).convert("RGB").resize((1080,1920)).save(image_path)
+                except Exception:
+                    Image.new("RGB", (1080,1920), "#081525").save(image_path)
+                im = Image.open(image_path).convert("RGB")
+                draw = ImageDraw.Draw(im)
+                draw.rectangle((35,1450,1045,1810), fill="#071321")
+                try:
+                    ft = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42)
+                except Exception:
+                    ft = ImageFont.load_default()
+                draw.text((75,1500), "AI BYTES", font=ft, fill="#22c8e8")
+                words = data["voiceover"].split()
+                snippet = " ".join(words[i*len(words)//5:(i+1)*len(words)//5])
+                draw.text((75,1580), snippet[:90], font=ft, fill="white")
+                im.save(image_path)
+                clips.append(ImageClip(str(image_path)).set_duration(9))
+            voice = tmp / "voice.mp3"
+            asyncio.run(edge_tts.Communicate(data["voiceover"], "en-US-AndrewNeural").save(str(voice)))
+            audio = AudioFileClip(str(voice))
+            video = concatenate_videoclips(clips, method="compose").set_audio(audio)
+            video.write_videofile(str(tmp / "short.mp4"), fps=24, codec="libx264", audio_codec="aac", logger=None)
+            audio.close()
+            video.close()
+            video_path = tmp / "short.mp4"
+            try:
+                import cloudinary, cloudinary.uploader
+                cloudinary.config(cloud_name=need("CLOUDINARY_CLOUD_NAME"), api_key=need("CLOUDINARY_API_KEY"), api_secret=need("CLOUDINARY_API_SECRET"), secure=True)
+                cloud = cloudinary.uploader.upload_large(str(video_path), resource_type="video", folder="ai-bytes")["secure_url"]
+                report.append("Cloudinary: " + cloud)
+            except Exception as exc:
+                report.append("Cloudinary error: " + str(exc))
+            try:
+                from google.oauth2.credentials import Credentials
+                from google.auth.transport.requests import Request
+                from googleapiclient.discovery import build
+                from googleapiclient.http import MediaFileUpload
+                creds = Credentials(None, refresh_token=need("YOUTUBE_REFRESH_TOKEN"), token_uri="https://oauth2.googleapis.com/token", client_id=need("YOUTUBE_CLIENT_ID"), client_secret=need("YOUTUBE_CLIENT_SECRET"), scopes=["https://www.googleapis.com/auth/youtube.upload"])
+                creds.refresh(Request())
+                yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+                description = data["video_description"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url) + "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE
+                request = yt.videos().insert(part="snippet,status", body={"snippet":{"title":data["video_title"][:100],"description":description[:5000],"tags":data.get("video_tags",[])[:20],"categoryId":"28","defaultLanguage":"en"},"status":{"privacyStatus":"public","selfDeclaredMadeForKids":False}}, media_body=MediaFileUpload(str(video_path), resumable=True))
+                result = None
+                while result is None:
+                    _, result = request.next_chunk()
+                report.append("YouTube: https://www.youtube.com/watch?v=" + result["id"])
+            except Exception as exc:
+                report.append("YouTube error: " + str(exc))
+            report.append("Instagram/Facebook are manual; Meta credentials are not configured.")
+    except Exception as exc:
+        log.exception("Video stage failed")
+        report.append("Video stage error: " + str(exc))
+    telegram("\n".join(report))
+    return 0
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as exc:
+        log.exception("Fatal error")
+        try:
+            telegram("AI Bytes fatal error: " + str(exc) + "\n" + traceback.format_exc()[-1500:])
+        except Exception:
+            pass
+        sys.exit(1)
