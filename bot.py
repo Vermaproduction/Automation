@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import requests
 from google import genai
 from google.genai import types
+from json_repair import repair_json
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("ai-bytes")
@@ -92,8 +93,26 @@ def main():
             log.warning("Gemini model %s failed; trying fallback", model_name)
     if response is None:
         raise RuntimeError("All configured Gemini models failed: " + " | ".join(model_errors))
-    data = json.loads(response.text)
-    log.info("Content generated with %s", model_used)
+    raw_text = (response.text or "").strip()
+    if not raw_text:
+        raise RuntimeError("Gemini returned an empty response")
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError:
+        data = repair_json(raw_text, return_objects=True)
+    if not isinstance(data, dict):
+        raise RuntimeError("Gemini response could not be repaired into a JSON object")
+    required = ("niche", "topic", "title", "slug", "html", "video_title",
+                "video_description", "voiceover", "blog_title", "blog_article",
+                "product_title", "product_description", "pdf_title")
+    missing = [key for key in required if not isinstance(data.get(key), str) or not data.get(key).strip()]
+    if missing:
+        raise RuntimeError("Gemini response is missing required text fields: " + ", ".join(missing))
+    if not isinstance(data.get("pdf_sections"), list):
+        data["pdf_sections"] = []
+    if not isinstance(data.get("product_bullets"), list):
+        data["product_bullets"] = []
+    log.info("Content generated and JSON validated with %s", model_used)
     raw_niche = str(data.get("niche", "")).strip().lower()
     niche_aliases = {
         "finance": "finance", "trading": "finance", "money": "finance",
