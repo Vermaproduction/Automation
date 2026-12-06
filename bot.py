@@ -177,17 +177,18 @@ def main():
     (DOCS / "sitemap.xml").write_text(xml + "</urlset>", encoding="utf-8")
     (DOCS / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE + "/sitemap.xml\n", encoding="utf-8")
 
-    # Blogger publishing; falls back to private Telegram draft if OAuth is not configured.
+    # Blogger delivery and Telegram notifications are independent.
     article_html = data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
     try:
         post_result = blogger_publish(blog_url, data["blog_title"], article_html, niche)
         report_blog = "Blogger email-to-post email sent to " + post_result["target"] + " for " + blog_url + ". Confirm the post appears in Blogger."
-        telegram(report_blog)
     except Exception as exc:
-        log.exception("Blogger publishing unavailable; sending private draft")
-        article_text = "BLOG ARTICLE DRAFT: " + data["blog_title"] + "\\nTarget: " + blog_url + "\\n\\n" + re.sub("<[^>]+>", " ", article_html)
-        telegram(article_text)
-        report_blog = "Blogger not published: " + str(exc)
+        log.exception("Blogger email-to-post failed")
+        report_blog = "Blogger publishing failed: " + str(exc)
+    try:
+        telegram(report_blog)
+    except Exception as notify_exc:
+        log.error("Blogger status Telegram notification failed: %s", notify_exc)
 
     # Private PDF product creation and delivery. ReportLab is imported only when content exists.
     if data.get("pdf_sections"):
@@ -209,7 +210,10 @@ def main():
                 "\nDescription: " + data.get("product_description", "") +
                 "\nSuggested price USD: " + str(data.get("suggested_price_usd", 9.99)) +
                 "\nBullets:\n- " + bullets + "\nStore: " + STORE + "\nReview before publishing.")
-            telegram(listing, pdf)
+            try:
+                telegram(listing, pdf)
+            except Exception as notify_exc:
+                log.error("Private PDF Telegram delivery failed: %s", notify_exc)
 
     # Video production and publishing are isolated so content/site delivery survives optional failures.
     report = ["AI Bytes daily run: " + today.isoformat(), "Topic: " + data["topic"], "Tool: " + tool_url, "Blog: " + blog_url]
