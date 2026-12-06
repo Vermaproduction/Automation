@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ChronoFlow: AI Time-Block Optimizer & Focus Arena</title>
+    <link rel="canonical" href="https://vermaproduction.github.io/Automation/chronoflow-focus-simulator.html">
+    <meta property="" og:title" content="ChronoFlow: AI Time-Block Optimizer & Focus Arena">
+    <meta property="og:description" content="Simulate cognitive energy allocation and optimize your daily schedule with algorithmic time-blocking.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://vermaproduction.github.io/Automation/chronoflow-focus-simulator.html">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "ChronoFlow",
+      "url": "https://vermaproduction.github.io/Automation/chronoflow-focus-simulator.html",
+      "description": "Interactive cognitive energy allocation and time-blocking game/tool for productivity.",
+      "applicationCategory": "ProductivityApplication",
+      "operatingSystem": "All"
+    }
+    </script>
+    <style>
+        :root {
+            --bg: #090a0f;
+            --card-bg: #12141c;
+            --border: #1e2230;
+            --accent: #6366f1;
+            --accent-glow: rgba(99, 102, 241, 0.25);
+            --text: #f3f4f6;
+            --text-muted: #9ca3af;
+            --success: #10b981;
+            --warning: #f59e0b;
+            --danger: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 2rem 1rem; }
+        .container { width: 100%; max-width: 900px; }
+        header { text-align: center; margin-bottom: 2rem; }
+        h1 { font-size: 2.25rem; font-weight: 800; background: linear-gradient(135deg, #fff, var(--accent)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 0.5rem; }
+        p.subtitle { color: var(--text-muted); font-size: 1rem; }
+        .card { background-color: var(--card-bg); border: 1px solid var(--border); border-radius: 1rem; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.3); }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+        .stat-card { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; text-align: center; }
+        .stat-value { font-size: 1.5rem; font-weight: 700; margin-top: 0.25rem; }
+        .task-pool { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem; min-height: 80px; padding: 1rem; background: rgba(0,0,0,0.2); border-radius: 0.75rem; border: 1px dashed var(--border); }
+        .task-pill { background: var(--border); color: var(--text); padding: 0.5rem 1rem; border-radius: 2rem; font-size: 0.875rem; cursor: grab; user-select: none; display: flex; align-items: center; gap: 0.5rem; transition: all 0.2s; }
+        .task-pill:hover { background: var(--accent); color: white; box-shadow: 0 0 15px var(--accent-glow); }
+        .schedule-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; }
+        .time-slot { background: rgba(255,255,255,0.01); border: 1px solid var(--border); border-radius: 0.75rem; padding: 1rem; min-height: 120px; display: flex; flex-direction: column; justify-content: space-between; }
+        .time-slot-header { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; }
+        .time-slot-body { flex-grow: 1; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 0.85rem; color: var(--text-muted); border: 1px dashed rgba(255,255,255,0.05); border-radius: 0.5rem; margin-top: 0.5rem; padding: 0.25rem; }
+        .btn { background: var(--accent); color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; transition: all 0.2s; width: 100%; }
+        .btn:hover { opacity: 0.9; box-shadow: 0 0 20px var(--accent-glow); }
+        .gumroad-cta { text-align: center; margin-top: 3panding; padding: 2rem; background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), transparent); border: 1px solid var(--accent); border-radius: 1rem; }
+        .gumroad-cta h3 { margin-bottom: 0.5rem; }
+        .gumroad-cta p { color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9rem; }
+        .gumroad-btn { display: inline-block; background: #fff; color: #000; padding: 0.75rem 2rem; border-radius: 2rem; font-weight: 700; text-decoration: none; transition: transform 0.2s; }
+        .gumroad-btn:hover { transform: scale(1.05); }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+        .simulating { animation: pulse 1.5s infinite; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>ChronoFlow</h1>
+            <p class="subtitle">Algorithmic Cognitive Time-Block Simulator</p>
+        </header>
+
+        <div class="card">
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-title">Cognitive Energy</div>
+                    <div id="energyVal" class="stat-value" style="color: var(--success);">100%</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-title">Focus Score</div>
+                    <div id="scoreVal" class="stat-value" style="color: var(--accent);">0 pts</div>
+                </div>
+            </div>
+
+            <p style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 0.5rem;">Available Cognitive Tasks (Click to deploy into the next open time block):</p>
+            <div id="taskPool" class="task-pool">
+                <!-- Populated by JS -->
+            </div>
+
+            <h3 style="font-size: 1rem; margin-bottom: 0.75rem;">Daily Schedule Matrix (9 AM - 3 PM)</h3>
+            <div id="scheduleGrid" class="schedule-grid">
+                <!-- Populated by JS -->
+            </div>
+
+            <button id="runSimBtn" class="btn" onclick="runSimulation()">Run Cognitive Simulation</button>
+        </div>
+
+        <div class="gumroad-cta">
+            <h3>Unlock Master Productivity System</h3>
+            <p>Get the complete unconstrained Notion template, advanced energy frameworks, and offline Python automation suite.</p>
+            <a href="https://vermaproducts.gumroad.com/" class="gumroad-btn" target="_blank">Get Access on Gumroad</a>
+        </div>
+    </div>
+
+    <script>
+        const tasks = [
+            { id: 1, name: "Deep Architecture Design", cost: 35, value: 90, type: "deep" },
+            { id: 2, name: "Complex Code Refactor", cost: 30, value: 75, type: "deep" },
+            { id: 3, name: "Strategic Planning", cost: 25, value: 65, type: "deep" },
+            { id: 4, name: "Email & Slack Triage", cost: 10, value: 20, type: "shallow" },
+            { id: 5, name: "Status Sync Meeting", cost: 15, value: 15, type: "shallow" },
+            { id: 6, name: "Documentation Writing", cost: 15, value: 40, type: "shallow" }
+        ];
+
+        const slots = [
+            { time: "9:00 AM", task: null },
+            { time: "10:00 AM", task: null },
+            { time: "11:00 AM", task: null },
+            { time: "12:00 PM", task: null },
+            { time: "1:00 PM", task: null },
+            { time: "2:00 PM", task: null }
+        ];
+
+        let energy = 100;
+        let score = 0;
+
+        function init() {
+            renderTasks();
+            renderSlots();
+        }
+
+        function renderTasks() {
+            const pool = document.getElementById('taskPool');
+            pool.innerHTML = '';
+            tasks.forEach((t, index) => {
+                const div = document.createElement('div');
+                div.className = 'task-pill';
+                div.innerHTML = `<span>${t.name}</span> <small style="opacity:0.6">(-${t.cost}% En)</small>`;
+                div.onclick = () => assignTask(index);
+                pool.appendChild(div);
+            });
+        }
+
+        function renderSlots() {
+            const grid = document.getElementById('scheduleGrid');
+            grid.innerHTML = '';
+            slots.forEach((s, index) => {
+                const slotDiv = document.createElement('div');
+                slotDiv.className = 'time-slot';
+                slotDiv.innerHTML = `
+                    <div class="time-slot-header">${s.time}</div>
+                    <div class="time-slot-body">${s.task ? s.task.name : 'Empty Slot'}</div>
+                `;
+                if(s.task) {
+                    slotDiv.style.borderColor = varColor(s.task.type);
+                }
+                grid.appendChild(slotDiv);
+            });
+        }
+
+        function varColor(type) {
+            return type === 'deep' ? 'var(--accent)' : 'var(--warning)';
+        }
+
+        function assignTask(taskIndex) {
+            const task = tasks[taskIndex];
+            const emptySlot = slots.find(s => s.task === null);
+            if (!emptySlot) {
+                alert('Schedule is fully booked!');
+                return;
+            }
+            if (energy - task.cost < 0) {
+                alert('Insufficient cognitive energy! Balance your schedule with lighter tasks or breaks.');
+                return;
+            }
+            emptySlot.task = task;
+            energy -= task.cost;
+            score += task.value;
+            updateStats();
+            renderSlots();
+        }
+
+        function updateStats() {
+            document.getElementById('energyVal').innerText = energy + '%';
+            document.getElementById('scoreVal').innerText = score + ' pts';
+            const energyEl = document.getElementById('energyVal');
+            if(energy > 50) energyEl.style.color = 'var(--success)';
+            else if(energy > 20) energyEl.style.color = 'var(--warning)';
+            else energyEl.style.color = 'var(--danger)';
+        }
+
+        function runSimulation() {
+            const btn = document.getElementById('runSimBtn');
+            btn.classList.add('simulating');
+            btn.innerText = 'Evaluating Cognitive Output...';
+            setTimeout(() => {
+                btn.classList.remove('simulating');
+                btn.innerText = 'Run Cognitive Simulation';
+                alert(`Simulation Complete! Final Productivity Output Score: ${score} Points. Energy Depletion Level: ${100-energy}%`);
+            }, 1200);
+        }
+
+        init();
+    </script>
+</body>
+</html>
