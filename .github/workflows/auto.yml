@@ -19,6 +19,7 @@ concurrency:
 
 jobs:
   build-publish:
+    if: ${{ false }} # PAUSED by request: no publishing or scheduled runs until re-enabled
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
