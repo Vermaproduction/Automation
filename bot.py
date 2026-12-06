@@ -79,8 +79,21 @@ def main():
     )
     client = genai.Client(api_key=need("GEMINI_API_KEY"))
     cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.6)
-    response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt, config=cfg)
+    response = None
+    model_used = None
+    model_errors = []
+    for model_name in ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite"):
+        try:
+            response = client.models.generate_content(model=model_name, contents=prompt, config=cfg)
+            model_used = model_name
+            break
+        except Exception as model_exc:
+            model_errors.append(model_name + ": " + str(model_exc)[:400])
+            log.warning("Gemini model %s failed; trying fallback", model_name)
+    if response is None:
+        raise RuntimeError("All configured Gemini models failed: " + " | ".join(model_errors))
     data = json.loads(response.text)
+    log.info("Content generated with %s", model_used)
     niche = data.get("niche")
     if niche not in BLOGS:
         raise ValueError("Gemini returned invalid niche")
