@@ -73,6 +73,111 @@ def blogger_publish(blog_url, title, content, niche):
         smtp.send_message(msg)
     return {"blog": blog_url, "target": secret_name}
 
+
+def synthesize_voice(text, output_path):
+    import asyncio, edge_tts
+    output_path = Path(output_path)
+    try:
+        asyncio.run(edge_tts.Communicate(text, "en-US-AndrewNeural").save(str(output_path)))
+        return output_path
+    except Exception as exc:
+        log.warning("Edge TTS unavailable; using offline fallback: %s", exc)
+        fallback = output_path.with_suffix(".wav")
+        subprocess.run(["espeak-ng", "-v", "en-us", "-s", "148", "-w", str(fallback), text],
+                       check=True, timeout=180)
+        return fallback
+
+
+def grounded_long_script(client, topic, short_script, tool_url, blog_url):
+    config = types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())],
+                                         temperature=0.35)
+    prompt = ("Research this topic for a factual English YouTube explainer for a US/global audience: "
+        + topic + ". Use Google Search grounding. Cross-check important factual claims; avoid invented numbers, "
+        "fake quotes, unsupported claims, financial promises, medical advice, or legal advice. "
+        "Write a natural 550-700 word narration with a strong hook, logical sections, practical examples, "
+        "and concise conclusion. No markdown, stage directions, or citations read aloud. Qualify uncertainty. "
+        "Context: " + short_script[:1500] + ". Useful tool: " + tool_url + ". Blog: " + blog_url + ".")
+    response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt, config=config)
+    script = (response.text or "").strip()
+    if len(script.split()) < 450:
+        raise RuntimeError("Grounded long-form script was too short")
+    sources = []
+    try:
+        metadata = getattr(response.candidates[0], "grounding_metadata", None)
+        for chunk in (getattr(metadata, "grounding_chunks", []) if metadata else []):
+            web = getattr(chunk, "web", None)
+            uri = getattr(web, "uri", None) if web else None
+            title = getattr(web, "title", None) if web else None
+            if uri:
+                sources.append((title or "Research source", uri))
+    except Exception as exc:
+        log.warning("Grounding source extraction failed: %s", exc)
+    if not sources:
+        raise RuntimeError("No Google Search grounding source URLs returned; long video not uploaded")
+    return script, sources
+
+
+def build_video(script, topic, output_path, vertical=True):
+    from PIL import Image, ImageDraw, ImageFont
+    from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
+    from io import BytesIO
+    from urllib.parse import quote
+    import textwrap
+    width, height = (1080, 1920) if vertical else (1920, 1080)
+    count = 6 if vertical else 10
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", script) if x.strip()]
+    if not sentences:
+        raise RuntimeError("Empty video narration")
+    chunks = []
+    for i in range(count):
+        a = i * len(sentences) // count
+        z = max(a + 1, (i + 1) * len(sentences) // count)
+        chunks.append(" ".join(sentences[a:z]))
+    voice = synthesize_voice(script, Path(output_path).with_suffix(".mp3"))
+    audio = AudioFileClip(str(voice))
+    clips = []
+    try:
+        duration = max(3.5, audio.duration / count)
+        for i in range(count):
+            image_path = Path(output_path).parent / ("scene_" + str(i) + "_" + str(vertical) + ".jpg")
+            visual_prompt = ("Cinematic realistic documentary photography illustrating " + topic
+                + ", scene " + str(i+1) + ", premium editorial lighting, no text or watermark")
+            url = "https://image.pollinations.ai/prompt/" + quote(visual_prompt)
+            response = requests.get(url, params={"width": width, "height": height, "nologo": "true"}, timeout=90)
+            response.raise_for_status()
+            Image.open(BytesIO(response.content)).convert("RGB").resize((width,height)).save(image_path, quality=92)
+            im = Image.open(image_path).convert("RGB")
+            draw = ImageDraw.Draw(im, "RGBA")
+            try:
+                bf = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 38 if vertical else 32)
+                cf = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42 if vertical else 34)
+            except Exception:
+                bf = cf = ImageFont.load_default()
+            panel = 470 if vertical else 300
+            draw.rectangle((0,height-panel,width,height), fill=(3,12,25,220))
+            draw.text((55,height-panel+35), "AI BYTES  |  RESEARCH-BASED", font=bf, fill=(40,215,238,255))
+            lines = textwrap.wrap(chunks[i], width=34 if vertical else 72)[:5]
+            y = height-panel+110
+            for line in lines:
+                draw.text((55,y), line, font=cf, fill=(255,255,255,255))
+                y += 58 if vertical else 48
+            im.save(image_path, quality=92)
+            clip = ImageClip(str(image_path)).set_duration(duration)
+            clip = clip.resize(lambda t: 1.0 + 0.035 * (t / max(duration,0.1)))
+            clip = clip.crop(x_center=width/2, y_center=height/2, width=width, height=height)
+            clips.append(clip)
+        video = concatenate_videoclips(clips, method="compose").set_audio(audio)
+        video.write_videofile(str(output_path), fps=30, codec="libx264", audio_codec="aac",
+                              bitrate="6500k" if vertical else "9000k", preset="medium",
+                              threads=2, logger=None)
+        video.close()
+    finally:
+        audio.close()
+        for clip in clips:
+            try: clip.close()
+            except Exception: pass
+    return Path(output_path)
+
 def main():
     DOCS.mkdir(exist_ok=True)
     today = datetime.now(ZoneInfo("Asia/Kolkata"))
@@ -221,84 +326,62 @@ def main():
             except Exception as notify_exc:
                 log.error("Private PDF Telegram delivery failed: %s", notify_exc)
 
-    # Video production and publishing are isolated so content/site delivery survives optional failures.
+    # Research-based YouTube production: one Short and one separate long-form video.
     report = ["AI Bytes daily run: " + today.isoformat(), "Topic: " + data["topic"], "Tool: " + tool_url, "Blog: " + blog_url]
     try:
-        import asyncio, edge_tts
-        from PIL import Image, ImageDraw, ImageFont
-        from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
-        from io import BytesIO
-        from urllib.parse import quote
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            clips = []
-            for i in range(5):
-                image_path = tmp / ("scene-" + str(i) + ".jpg")
+        from google.oauth2.credentials import Credentials
+        from google.auth.transport.requests import Request
+        from googleapiclient.discovery import build
+        from googleapiclient.http import MediaFileUpload
+        creds = Credentials(None, refresh_token=need("YOUTUBE_REFRESH_TOKEN"),
+            token_uri="https://oauth2.googleapis.com/token", client_id=need("YOUTUBE_CLIENT_ID"),
+            client_secret=need("YOUTUBE_CLIENT_SECRET"),
+            scopes=["https://www.googleapis.com/auth/youtube.upload"])
+        creds.refresh(Request())
+        yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
+        privacy = os.getenv("YOUTUBE_PRIVACY_STATUS", "unlisted")
+        if privacy not in ("private", "unlisted", "public"):
+            privacy = "unlisted"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            temp = Path(temp_dir)
+            short_path = build_video(data["voiceover"], data["topic"], temp / "ai-bytes-short.mp4", True)
+            outputs = [(short_path, data["video_title"][:100],
+                data["video_description"].replace("__TOOL_URL__",tool_url).replace("__BLOG_URL__",blog_url),
+                data.get("video_tags",[])[:20], "Short")]
+            try:
+                long_script, sources = grounded_long_script(client, data["topic"], data["voiceover"], tool_url, blog_url)
+                long_path = build_video(long_script, data["topic"], temp / "ai-bytes-long.mp4", False)
+                source_text = "\n\nResearch sources:\n" + "\n".join(title + ": " + uri for title,uri in sources[:8])
+                long_desc = ("Research-based AI Bytes explainer.\n\n" +
+                    data["video_description"].replace("__TOOL_URL__",tool_url).replace("__BLOG_URL__",blog_url) +
+                    "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE + source_text)
+                outputs.append((long_path,(data["video_title"] + " | Full Guide")[:100],
+                                long_desc[:5000],data.get("video_tags",[])[:20],"Long-form"))
+                report.append("Long-form research sources: " + str(len(sources)))
+            except Exception as long_exc:
+                log.exception("Long-form production failed")
+                report.append("Long-form not uploaded: " + str(long_exc)[:500])
+            for video_path,title,description,tags,kind in outputs:
                 try:
-                    u = "https://image.pollinations.ai/prompt/" + quote("Cinematic vertical visual about " + data["topic"] + ", premium navy cyan style, no text")
-                    rr = requests.get(u, params={"width":1080,"height":1920,"nologo":"true"}, timeout=90)
-                    rr.raise_for_status()
-                    Image.open(BytesIO(rr.content)).convert("RGB").resize((1080,1920)).save(image_path)
-                except Exception:
-                    Image.new("RGB", (1080,1920), "#081525").save(image_path)
-                im = Image.open(image_path).convert("RGB")
-                draw = ImageDraw.Draw(im)
-                draw.rectangle((35,1450,1045,1810), fill="#071321")
-                try:
-                    ft = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 42)
-                except Exception:
-                    ft = ImageFont.load_default()
-                draw.text((75,1500), "AI BYTES", font=ft, fill="#22c8e8")
-                words = data["voiceover"].split()
-                snippet = " ".join(words[i*len(words)//5:(i+1)*len(words)//5])
-                draw.text((75,1580), snippet[:90], font=ft, fill="white")
-                im.save(image_path)
-                clips.append(ImageClip(str(image_path)).set_duration(9))
-            voice = tmp / "voice.mp3"
-            try:
-                asyncio.run(edge_tts.Communicate(data["voiceover"], "en-US-AndrewNeural").save(str(voice)))
-                log.info("Voiceover generated with Edge TTS")
-            except Exception as tts_exc:
-                log.warning("Edge TTS unavailable (%s); falling back to offline espeak-ng", tts_exc)
-                voice = tmp / "voice.wav"
-                subprocess.run(
-                    ["espeak-ng", "-v", "en-us", "-s", "155", "-w", str(voice), data["voiceover"]],
-                    check=True, timeout=120
-                )
-                log.info("Voiceover generated with offline espeak-ng fallback")
-            audio = AudioFileClip(str(voice))
-            video = concatenate_videoclips(clips, method="compose").set_audio(audio)
-            video.write_videofile(str(tmp / "short.mp4"), fps=24, codec="libx264", audio_codec="aac", logger=None)
-            audio.close()
-            video.close()
-            video_path = tmp / "short.mp4"
-            try:
-                import cloudinary, cloudinary.uploader
-                cloudinary.config(cloud_name=need("CLOUDINARY_CLOUD_NAME"), api_key=need("CLOUDINARY_API_KEY"), api_secret=need("CLOUDINARY_API_SECRET"), secure=True)
-                cloud = cloudinary.uploader.upload_large(str(video_path), resource_type="video", folder="ai-bytes")["secure_url"]
-                report.append("Cloudinary: " + cloud)
-            except Exception as exc:
-                report.append("Cloudinary error: " + str(exc))
-            try:
-                from google.oauth2.credentials import Credentials
-                from google.auth.transport.requests import Request
-                from googleapiclient.discovery import build
-                from googleapiclient.http import MediaFileUpload
-                creds = Credentials(None, refresh_token=need("YOUTUBE_REFRESH_TOKEN"), token_uri="https://oauth2.googleapis.com/token", client_id=need("YOUTUBE_CLIENT_ID"), client_secret=need("YOUTUBE_CLIENT_SECRET"), scopes=["https://www.googleapis.com/auth/youtube.upload"])
-                creds.refresh(Request())
-                yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
-                description = data["video_description"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url) + "\n\nTool: " + tool_url + "\nBlog: " + blog_url + "\nPro Bundle: " + STORE
-                request = yt.videos().insert(part="snippet,status", body={"snippet":{"title":data["video_title"][:100],"description":description[:5000],"tags":data.get("video_tags",[])[:20],"categoryId":"28","defaultLanguage":"en"},"status":{"privacyStatus":os.getenv("YOUTUBE_PRIVACY_STATUS", "unlisted"),"selfDeclaredMadeForKids":False}}, media_body=MediaFileUpload(str(video_path), resumable=True))
-                result = None
-                while result is None:
-                    _, result = request.next_chunk()
-                report.append("YouTube: https://www.youtube.com/watch?v=" + result["id"])
-            except Exception as exc:
-                report.append("YouTube error: " + str(exc))
-            report.append("Instagram/Facebook are manual; Meta credentials are not configured.")
+                    req = yt.videos().insert(part="snippet,status",
+                        body={"snippet":{"title":title,"description":description[:5000],"tags":tags,
+                            "categoryId":"28","defaultLanguage":"en","defaultAudioLanguage":"en"},
+                            "status":{"privacyStatus":privacy,"selfDeclaredMadeForKids":False}},
+                        media_body=MediaFileUpload(str(video_path),mimetype="video/mp4",
+                                                   resumable=True,chunksize=8*1024*1024))
+                    result = None
+                    while result is None:
+                        status,result = req.next_chunk()
+                        if status: log.info("%s upload progress: %d%%",kind,int(status.progress()*100))
+                    report.append("YouTube " + kind + " upload CONFIRMED: https://www.youtube.com/watch?v=" +
+                                  result["id"] + " (privacy: " + privacy + ")")
+                except Exception as upload_exc:
+                    log.exception("YouTube %s upload failed",kind)
+                    report.append("YouTube " + kind + " upload FAILED: " + str(upload_exc)[:500])
     except Exception as exc:
-        log.exception("Video stage failed")
-        report.append("Video stage error: " + str(exc))
+        log.exception("YouTube/video stage failed")
+        report.append("YouTube/video stage error: " + str(exc)[:700])
+    report.append("Instagram/Facebook publishing is not configured.")
     report.append(report_blog)
     try:
         telegram("\n".join(report))
