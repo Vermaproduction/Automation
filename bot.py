@@ -46,6 +46,39 @@ def telegram(message, pdf_path=None):
         if not response.json().get("ok"):
             raise RuntimeError("Telegram API rejected message")
 
+
+def blogger_publish(blog_url, title, content):
+    """Create a Blogger post using OAuth; defaults to an unpublished draft."""
+    token_response = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={"client_id": need("BLOGGER_CLIENT_ID"),
+              "client_secret": need("BLOGGER_CLIENT_SECRET"),
+              "refresh_token": need("BLOGGER_REFRESH_TOKEN"),
+              "grant_type": "refresh_token"}, timeout=45)
+    token_response.raise_for_status()
+    access_token = token_response.json().get("access_token")
+    if not access_token:
+        raise RuntimeError("Google OAuth returned no access token")
+    headers = {"Authorization": "Bearer " + access_token}
+    api = "https://www.googleapis.com/blogger/v3"
+    listing = requests.get(api + "/users/self/blogs", headers=headers, timeout=45)
+    listing.raise_for_status()
+    wanted = blog_url.rstrip("/").lower()
+    blogs = listing.json().get("items", [])
+    match = next((item for item in blogs if item.get("url", "").rstrip("/").lower() == wanted), None)
+    if not match:
+        raise RuntimeError("Target Blogspot was not found in the authorized Google account")
+    draft = os.getenv("BLOGGER_PUBLISH_MODE", "draft").strip().lower() != "live"
+    params = {"isDraft": "true"} if draft else {}
+    response = requests.post(
+        api + "/blogs/" + match["id"] + "/posts", params=params,
+        headers={**headers, "Content-Type": "application/json"},
+        json={"kind": "blogger#post", "title": title, "content": content},
+        timeout=60)
+    response.raise_for_status()
+    post = response.json()
+    return {"url": post.get("url", ""), "draft": draft, "blog": match.get("name", "")}
+
 def main():
     DOCS.mkdir(exist_ok=True)
     today = datetime.now(ZoneInfo("Asia/Kolkata"))
@@ -103,9 +136,17 @@ def main():
     (DOCS / "sitemap.xml").write_text(xml + "</urlset>", encoding="utf-8")
     (DOCS / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE + "/sitemap.xml\n", encoding="utf-8")
 
-    # Blog draft is sent privately. Public PDFs are deliberately never created.
-    article = "BLOG DRAFT: " + data["blog_title"] + "\nTarget: " + blog_url + "\n\n" + re.sub("<[^>]+>", " ", data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url))
-    telegram(article)
+    # Blogger publishing; falls back to private Telegram draft if OAuth is not configured.
+    article_html = data["blog_article"].replace("__TOOL_URL__", tool_url).replace("__BLOG_URL__", blog_url)
+    try:
+        post_result = blogger_publish(blog_url, data["blog_title"], article_html)
+        report_blog = "Blogger " + ("draft" if post_result["draft"] else "published") + ": " + (post_result["url"] or post_result["blog"])
+        telegram(report_blog)
+    except Exception as exc:
+        log.exception("Blogger publishing unavailable; sending private draft")
+        article_text = "BLOG ARTICLE DRAFT: " + data["blog_title"] + "\\nTarget: " + blog_url + "\\n\\n" + re.sub("<[^>]+>", " ", article_html)
+        telegram(article_text)
+        report_blog = "Blogger not published: " + str(exc)
 
     # Private PDF product creation and delivery. ReportLab is imported only when content exists.
     if data.get("pdf_sections"):
@@ -197,6 +238,7 @@ def main():
     except Exception as exc:
         log.exception("Video stage failed")
         report.append("Video stage error: " + str(exc))
+    report.append(report_blog)
     telegram("\n".join(report))
     return 0
 
