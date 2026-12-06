@@ -79,7 +79,7 @@ def main():
     )
     client = genai.Client(api_key=need("GEMINI_API_KEY"))
     cfg = types.GenerateContentConfig(response_mime_type="application/json", temperature=0.6)
-    response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt, config=cfg)
+    response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt, config=cfg)
     data = json.loads(response.text)
     niche = data.get("niche")
     if niche not in BLOGS:
